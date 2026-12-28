@@ -1,0 +1,20 @@
+{
+  "name": "GTK",
+  "group": "Runtimes",
+  "version": "3.24.49-4",
+  "author": "GTK, cairo, pango and more (LGPL; Debian)",
+  "description": "For Linux programs with windows made with GTK (Firefox, GIMP, many tools): GTK 3 and the libraries they draw and write text with. Fonts are Colibri's own.",
+  "folder": "extern.nosync/linux-dl/debian/gtk",
+  "needs": [
+    "linux>=2.6"
+  ],
+  "slim": true,
+  "keep": [
+    "copyright/*",
+    "etc/fonts/*",
+    "etc/fonts/conf.d/*",
+    "usr/share/mime/*",
+    "usr/share/libthai/*"
+  ],
+  "preinstalled": true
+}
