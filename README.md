@@ -1,10 +1,7 @@
 # Colibri Lite
 
-A small, text-only operating system for weak PCs and (soon) the Raspberry Pi 5.
+A small, text-only operating system for weak PCs and the Raspberry Pi 5.
 Written from scratch in C. No Linux underneath. Open source (MIT).
-
-**Looking for windows and apps?** [Colibri OS](https://github.com/Toobad269/colibri-os) is its bigger sister, a desktop
-system for PCs. Both share their kernel.
 
 Goals:
 - **Secure by design**: a small kernel, every command its own program, storage
@@ -17,6 +14,9 @@ Goals:
 
 Start with [START.md](START.md): what you need, the first build, the guides.
 See [docs/PLAN.md](docs/PLAN.md) for the roadmap.
+
+**Looking for windows and apps?** [Colibri OS](https://github.com/Toobad269/colibri-os) is its bigger sister, a desktop
+system for PCs. Both share their kernel.
 
 ## Build and try
 
