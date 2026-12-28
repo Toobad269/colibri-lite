@@ -1,2 +1,0 @@
-txt text log nfo
-also: type:text type:code type:markdown type:table type:vector

@@ -3,6 +3,9 @@
 A small, text-only operating system for weak PCs and (soon) the Raspberry Pi 5.
 Written from scratch in C. No Linux underneath. Open source (MIT).
 
+**Looking for windows and apps?** [Colibri OS](https://github.com/Toobad269/colibri-os) is its bigger sister, a desktop
+system for PCs. Both share their kernel.
+
 Goals:
 - **Secure by design**: a small kernel, every command its own program, storage
   always encrypted, a guard that watches the system for unexpected changes.
@@ -29,13 +32,6 @@ Copy the contents of `output/USB-Stick` onto a FAT32 USB stick and boot a PC fro
 `info` lists every command with one line on what it does; `info NAME` shows all of it
 (the text is the comment at the top of `bin/NAME.c`, collected when Colibri is built).
 Everything else is a program in `/system/bin`.
-
-## Colibri OS
-
-Colibri Lite shares its kernel with [Colibri OS](https://github.com/Toobad269/colibri-os), the system with
-windows and apps. On GitHub the folder `colibri-os` holds its complete source; it is made there, this is
-a copy. **The MIT licence of Colibri Lite does not cover that folder:** Colibri OS has no licence yet, you are
-welcome to read it, all other rights stay with its author. The parts by others in it keep their own licences.
 
 Versions and what changed: [CHANGELOG.md](CHANGELOG.md).
 

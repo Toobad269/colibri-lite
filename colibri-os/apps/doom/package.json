@@ -1,8 +1,0 @@
-{
-  "name": "DOOM",
-  "public": false,
-  "group": "Games",
-  "version": "1.2",
-  "author": "id Software, doomgeneric, Toobad Studios",
-  "description": "The original DOOM (shareware episode) on Colibri. Runs as an ordinary program. Controls: arrows/WASD, F fire, Space/E doors, 1-7 weapons, Tab map, Esc menu."
-}

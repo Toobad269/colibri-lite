@@ -1,3 +1,0 @@
-# Wayland: kept running by the system (kernel/services.c)
-name: Wayland
-start: always
