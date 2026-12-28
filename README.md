@@ -3,6 +3,8 @@
 A small, text-only operating system for weak PCs and the Raspberry Pi 5.
 Written from scratch in C. No Linux underneath. Open source (MIT).
 
+![Colibri Lite: memory, network, the running programs and a ping](docs/pictures/console.png)
+
 Goals:
 - **Secure by design**: a small kernel, every command its own program, storage
   always encrypted, a guard that watches the system for unexpected changes.
