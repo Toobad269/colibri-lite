@@ -9,6 +9,26 @@ Four numbers, `A.B.C.D`:
 
 `VERSION` and `kernel/base.h` carry the number; `uptime` and crash reports show it.
 
+## 0.15.5.8 -- 28 Dec 2026
+
+Fifth review, a security update. **Update devices with a modem first, and every device before
+`sudo arm chip`.**
+
+* **Mobile data** (high): a much too long PPP request from the network side could write past a buffer
+  in the modem service. Every option is checked for room now (`tests/ppp_test.py`).
+* **A chip added later** (high, found while testing): the device took its own control key, which
+  was plain until then, for a planted file, locked down and could not be opened again, not even by
+  its owners. Now those files are locked with the chip at that start.
+* **The plain setup key** never stands next to a chip slot in `vault.key`, not even for one save, and
+  one that was left there is removed at the next start.
+* **Older copies of SSH key lists** (`authorized_keys`) no longer open: a key taken out does not come
+  back with an old copy of the file from the card, also not after the list was deleted.
+* `lock_after_bad` counts only messages in an owner's name with a wrong signature: rubbish sent to
+  the port can no longer lock the device.
+* Emergency console: keys stay hidden also through paths like `/system/./users.key`; what was shown
+  after the password is wiped before the console opens again.
+* TCP: a broken option at the end of a header is not read past its end.
+
 ## 0.15.5.7 -- 13 Dec 2026
 
 Fourth review (3 small):
@@ -125,6 +145,7 @@ Every saved change since 0.1.0.0, counted by the rule above (docs-only changes d
 | 0.15.5.0 | medium | tools/flash.py |
 | 0.15.5.4 | 4 small | Private APN login, three own services, report on network change, sealed-file fix |
 | 0.15.5.7 | 3 small | Fourth review: S1 (accounts only by the owners after loss), no password-less account, 12-character passwords |
+| 0.15.5.8 | security | Fifth review: PPP buffer, adding a chip later, setup key, old SSH key lists, lockdown by rubbish |
 
 ## 0.1.0.0
 

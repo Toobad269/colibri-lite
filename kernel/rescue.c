@@ -30,6 +30,7 @@ static int r_pw_mode;               /* 1 = the input is the password (shown as s
 static int r_reset_only;            /* locked, no tries left: only "reset" (and reboot) are allowed */
 static char r_pending[100];         /* the command to run once the password is right ("" = open the console) */
 static int r_unlocked;              /* the right password was given during this visit */
+static int r_private;               /* ... and what it showed since then is still in r_lines */
 
 /* what crashed (set by panic.c) */
 static char crash_reason[96], crash_culprit[32];
@@ -247,7 +248,7 @@ static void r_cat(const char *path) {
     int lines = 0;
     if (!*path) { r_printf("Which file? e.g. cat /system/log.txt"); return; }
     if (!n) { r_printf("Not found: %s", path); return; }
-    if (path_is_secret(path)) { r_printf("  %s is protected: keys and passwords are never shown here", path); return; }
+    if (node_is_secret(n)) { r_printf("  %s is protected: keys and passwords are never shown here", path); return; }
     if (n->is_dir) { r_printf("%s is a folder (files %s lists it)", path, path); return; }
     for (u64 k = 0; k < n->size && k < 4096; k++)
         if (n->data[k] == 0) { r_printf("  %s is not text (%lu bytes)", path, n->size); return; }
@@ -581,7 +582,7 @@ static int r_password(int crashed) {
         else r_printf("  Wrong password.");
         return 0;
     }
-    r_unlocked = 1;
+    r_unlocked = r_private = 1;
     r_pw_mode = 0;
     if (r_pending[0]) {                     /* the command that asked for it */
         format(r_input, sizeof(r_input), "%s", r_pending);
@@ -603,6 +604,13 @@ int rescue_console(int crashed) {
     ticks_update();
     r_opened_at = ticks;
     klog(crashed ? "Emergency console opened (after a crash)" : "Emergency console opened (F8 held)");
+    if (r_private && sudo_has_password()) {      /* what the last one saw with the password: not for whoever opens it now */
+        memset(r_lines, 0, sizeof(r_lines));
+        memset(r_hist, 0, sizeof(r_hist));
+        r_count = r_hist_n = 0;
+        r_hist_pos = -1;
+    }
+    r_private = 0;
     if (!r_count && !r_lines[0][0]) r_printf("Colibri emergency console. Type help to see what it can do.");
     r_len = 0;
     r_input[0] = 0;

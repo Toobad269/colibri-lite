@@ -90,8 +90,9 @@ question. There is no `nls unlock` on the device.
     unlock_needs 2           how many different owners must agree (default 2, or 1 with one owner)
     unlock_wait 600          seconds of waiting between enough approvals and the unlock
     lock_if_silent 48        lock down if no owner sent a genuine command for 48 hours (0 = off)
-    lock_after_bad 20        lock down after 20 messages within an hour that do not check out
-                             (0 = off; careful: anyone who can reach the port can trigger this)
+    lock_after_bad 20        lock down after 20 messages within an hour in an owner's name whose
+                             signature is wrong (0 = off). Rubbish sent to the port is ignored and does
+                             not count; it takes the device's public key and an owner's name to trigger this
 
 Test: `sudo nls test-tamper` pretends the kernel's code changed.
 

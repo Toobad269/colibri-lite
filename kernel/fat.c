@@ -585,6 +585,9 @@ void fat_changed(Node *n) {
 
 void fat_deleted(Node *n) {
     u64 f = irq_save();
+    char path[256];
+    node_path(n, path, sizeof(path));
+    vault_deleted(path);
     if (fat_on && gone_count < MAX_GONE) {
         node_path(n, gone[gone_count], sizeof(gone[0]));
         gone_count++;

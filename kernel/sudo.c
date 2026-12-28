@@ -2,8 +2,8 @@
 
    Switching off and the crash test only work for a program that has given
    the right password in the last 5 minutes. The password is never stored,
-   only a fingerprint of it (SHA-256 with a random "salt"); every user has
-   one (users.c, /system/users.key). Only users with the sudo right count. */
+   only a fingerprint of it (Argon2id with a random "salt"; SHA-256 only to
+   check accounts from before it); every user has one (users.c, /system/users.key). Only users with the sudo right count. */
 #include "kernel.h"
 
 /* --- SHA-256 ------------------------------------------------------------------ */

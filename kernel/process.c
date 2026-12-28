@@ -765,6 +765,11 @@ static int fetch_path(u64 a, char *dst, int max) {
    them -- not even with sudo: the kernel reads them itself, and the commands
    for them (passwd, useradd, wifi ...) go through system calls that check. */
 /* any of the protected files, whoever asks (the F8 console shows none of them) */
+int node_is_secret(Node *n) {
+    char path[256];
+    node_path(n, path, sizeof(path));
+    return path_is_secret(path);
+}
 int path_is_secret(const char *p) {
     static const char *const any[] = {"/system/control/device.key", "/system/control/counters", "/system/control/silence",
                                       "/system/vault-owners.conf", "/system/ssh/host.key", "/system/nls.state", "/system/modem.conf", 0};

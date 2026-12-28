@@ -84,6 +84,14 @@ real parts are needed).
   counters, the owners' message counters, the silence timer) carries a version number sealed
   into its encryption; `vault.key` keeps the newest. An older copy no longer opens = lockdown.
   A file that is there but not genuine (plain, or changed) counts as missing.
+* **Lists of SSH keys** (`authorized_keys`, `kept` lines) carry such a version too, but may go
+  missing. A deleted list counts on, so its last copy does not open either.
+  `control.conf` needs none: nobody can change it on the device, a new one comes with a new build
+  (on the Pi inside the signed boot.img).
+* **A chip added later** (`sudo arm chip`): the device's own key, counters and `modem.conf`, plain
+  until then, are locked with the chip at the next start, and the plain setup key goes. A flash
+  card may still hold old copies of it in places no longer used: for the best protection burn the
+  chip before the device gets its data.
 * **A power cut while saving** leaves every file whole: the new content goes into new places
   on the stick, one directory sector switches the file over, and only then the old content is
   freed. `vault.key` is written after all other files. If a required file is damaged anyway

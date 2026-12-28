@@ -862,7 +862,7 @@ static void tcp_in(u32 src, u8 *t, int len) {
             int k = t[o];
             if (k == 0) break;
             if (k == 1) { o++; continue; }
-            if (t[o + 1] < 2) break;
+            if (t[o + 1] < 2 || o + t[o + 1] > hl) break;       /* (it must end inside the header) */
             if (k == 2 && t[o + 1] == 4) c->mss = get16(t + o + 2);
             o += t[o + 1];
         }

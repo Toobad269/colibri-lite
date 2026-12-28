@@ -339,26 +339,41 @@ static void ppp_down(const char *why) {
     ppp_next_try = now_ms() + 30000;
 }
 
+/* an answer being put together: its head (code, id, length), then options. The peer says how many options
+   there are, so every one is checked for room here, and nowhere else */
+typedef struct { uint8_t b[1500]; int n, full; } PppAnswer;       /* 1500: the largest PPP packet (RFC 1661, MRU) */
+static void answer_add(PppAnswer *a, const uint8_t *o, int ol) {
+    if (ol > (int)sizeof(a->b) - a->n) { a->full = 1; return; }
+    memcpy(a->b + a->n, o, (size_t)ol);
+    a->n += ol;
+}
+static void answer_send(PppAnswer *a, uint16_t proto, int code, int id) {
+    a->b[0] = (uint8_t)code; a->b[1] = (uint8_t)id;
+    a->b[2] = (uint8_t)(a->n >> 8); a->b[3] = (uint8_t)a->n;
+    ppp_send(proto, a->b, a->n);
+}
+
 /* the peer's Configure-Request: answer Ack, Nak or Reject */
 static void config_request(uint16_t proto, const uint8_t *m, int len) {
-    uint8_t ack[256], nak[256], rej[256];
-    int na = 4, nn = 4, nr = 4;
+    static PppAnswer ack, nak, rej;
+    ack.n = nak.n = rej.n = 4;
+    ack.full = nak.full = rej.full = 0;
     for (int i = 4; i + 2 <= len && m[i + 1] >= 2 && i + m[i + 1] <= len; i += m[i + 1]) {
         const uint8_t *o = m + i;
         int ol = o[1], ok;
         if (proto == 0xC021) {
             if (o[0] == 3 && ol >= 4) {              /* authentication: PAP yes, anything else: ask for PAP */
                 if (o[2] == 0xC0 && o[3] == 0x23) { ok = 1; pap_needed = 1; }
-                else { uint8_t p[4] = { 3, 4, 0xC0, 0x23 }; memcpy(nak + nn, p, 4); nn += 4; continue; }
+                else { uint8_t p[4] = { 3, 4, 0xC0, 0x23 }; answer_add(&nak, p, 4); continue; }
             } else ok = o[0] == 1 || o[0] == 2 || o[0] == 5;     /* MRU, ACCM, magic number */
         } else ok = o[0] == 3;                         /* IPCP: the peer's address */
         if (proto == 0x8021 && o[0] == 3 && ol == 6) ip_peer = get32be(o + 2);
-        if (ok) { memcpy(ack + na, o, (size_t)ol); na += ol; }
-        else { memcpy(rej + nr, o, (size_t)ol); nr += ol; }
+        answer_add(ok ? &ack : &rej, o, ol);
     }
-    if (nr > 4) { rej[0] = 4; rej[1] = m[1]; rej[2] = 0; rej[3] = (uint8_t)nr; ppp_send(proto, rej, nr); return; }
-    if (nn > 4) { nak[0] = 3; nak[1] = m[1]; nak[2] = 0; nak[3] = (uint8_t)nn; ppp_send(proto, nak, nn); return; }
-    ack[0] = 2; ack[1] = m[1]; ack[2] = 0; ack[3] = (uint8_t)na; ppp_send(proto, ack, na);
+    if (ack.full || nak.full || rej.full) return;    /* longer than any real request: no answer */
+    if (rej.n > 4) { answer_send(&rej, proto, 4, m[1]); return; }
+    if (nak.n > 4) { answer_send(&nak, proto, 3, m[1]); return; }
+    answer_send(&ack, proto, 2, m[1]);
     if (proto == 0xC021) lcp_acked_them = 1; else ipcp_acked_them = 1;
 }
 

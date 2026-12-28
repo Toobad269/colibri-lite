@@ -20,7 +20,7 @@
        unlock_needs 2           how many different owners must agree to unlock (default: 2, or 1 with one owner)
        unlock_wait 600          seconds between enough approvals and the unlock; any owner can object meanwhile
        lock_if_silent 48        lock down if no owner sent a genuine command for 48 hours (0 = off)
-       lock_after_bad 20        lock down after 20 messages that do not check out within an hour (0 = off)
+       lock_after_bad 20        lock down after 20 messages in an owner's name with a wrong signature within an hour (0 = off)
 
    The lockdown (kernel: nls.c). Owners' commands that always work:
        ctl:status               state, lockdown, approvals
@@ -408,14 +408,16 @@ static void sms_check(void) {
 static void handle(int h, const CUdpPacket *pk) {
     CtlCommand c;
     uint8_t key[32];
-    int o;
-    if (!ctl_command_open(pk->data, pk->len, &dev, key, &c) || (o = owner_find(c.name)) < 0 ||
+    /* o: the owner it says it is from (it also had to be made with this device's public key); -1 = rubbish */
+    int o = ctl_command_open(pk->data, pk->len, &dev, key, &c) ? owner_find(c.name) : -1;
+    if (o < 0 ||
         crypto_ed25519_check(c.sig, owners[o].pub.ed, c.signed_part, (size_t)c.signed_len)) {
         bad_count++;
         if (now_s() - bad_window_start > 3600) { bad_window_start = now_s(); bad_in_window = 0; }
-        if (lock_after_bad && ++bad_in_window >= lock_after_bad && !locked(0)) {
+        /* only in an owner's name: else anyone who finds the port could lock the device with rubbish */
+        if (lock_after_bad && o >= 0 && ++bad_in_window >= lock_after_bad && !locked(0)) {
             char why[96];
-            snprintf(why, sizeof(why), "%ld messages that did not check out within an hour", bad_in_window);
+            snprintf(why, sizeof(why), "%ld messages in an owner's name that did not check out within an hour", bad_in_window);
             lock_down(why);
         }
         if (bad_count <= 3 || bad_count % 100 == 0) logline("ignored a message that did not check out (from %s)%s", c_ip_text(pk->ip), "");

@@ -64,7 +64,10 @@ def make_config():
 PI5_SD = os.path.join(HERE, "output", "Pi5-SD")
 def release():
     """the version (VERSION file): goes into the signed program list"""
-    return open(os.path.join(HERE, "VERSION")).read().strip()
+    v = open(os.path.join(HERE, "VERSION")).read().strip()
+    if '#define VERSION "%s"' % v not in open(os.path.join(HERE, "kernel", "base.h")).read():
+        sys.exit("VERSION and kernel/base.h name different versions")
+    return v
 
 
 def tool(name, *mac_paths):

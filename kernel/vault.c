@@ -29,6 +29,8 @@ static u8 vk[32];                         /* the data key, while the vault is op
 static int vk_open;
 static u8 v_check[16];                    /* BLAKE2b(key, "check"): is a key the right one? */
 static int v_exists, v_needs, v_nowners, v_has_chip_slot, v_has_setup;
+static int v_chip_new;                     /* this start: a chip that vault.key does not know yet (sudo arm chip) */
+static int v_slot_opens;                   /* the chip slot is known to open with this chip */
 static u8 v_chip_blob[72];                /* nonce 24 + mac 16 + key 32 */
 static struct { char name[33]; u8 x[32]; u8 blob[VAULT_BLOB]; u8 part_hash[16]; } v_owners[VAULT_MAX_OWNERS];
 static struct { u8 part[33]; int owner; } v_given[VAULT_MAX_OWNERS];
@@ -41,8 +43,12 @@ static char v_tampered[120];              /* an encrypted file that does not ope
    someone deleting it on the stick (to start over as "a new device") -> lockdown. The list
    and the owners are signed with the data key ("mac") and, with a chip, with a key only this
    chip gives ("chipmac"): a vault.key written elsewhere does not pass. */
-#define VAULT_NEED_MAX 12
-static char v_need[VAULT_NEED_MAX][48];
+#define VAULT_NEED_MAX 24
+#define VAULT_NEED_PATH 96
+static char v_need[VAULT_NEED_MAX][VAULT_NEED_PATH];
+/* 1 = it may go missing, only an older copy must not come back ("kept" in vault.key): the lists of
+   SSH keys that may sign in -- else a key taken out would work again with last month's file */
+static int v_need_soft[VAULT_NEED_MAX];
 static int v_nneed, v_fresh, v_has_mac, v_has_chipmac, v_file_bad;
 
 /* each required file's version: counts up with every save and is sealed into the file
@@ -62,6 +68,37 @@ static void v_ad(char *ad, int max, const char *path, u32 gen) {
     int n = format(ad, max, "%s", path);
     for (char *p = ad; *p; p++) if (*p >= 'A' && *p <= 'Z') *p += 32;
     if (gen) format(ad + n, max - n, "#%u", gen);
+}
+/* v_need: a new entry; -1 = the list is full */
+static int v_need_add(const char *path, int soft, u32 gen) {
+    if (v_nneed >= VAULT_NEED_MAX || strlen(path) >= VAULT_NEED_PATH) return -1;
+    format(v_need[v_nneed], VAULT_NEED_PATH, "%s", path);
+    v_need_soft[v_nneed] = soft;
+    v_need_gen[v_nneed] = gen;
+    return v_nneed++;
+}
+static void v_need_remove(int i) {
+    for (v_nneed--; i < v_nneed; i++) {
+        memcpy(v_need[i], v_need[i + 1], VAULT_NEED_PATH);
+        v_need_soft[i] = v_need_soft[i + 1];
+        v_need_gen[i] = v_need_gen[i + 1];
+    }
+}
+/* the lines for vault.key (and for its seal) */
+static int v_need_lines(char *t, int max) {
+    int n = 0;
+    for (int i = 0; i < v_nneed; i++) {
+        n += format(t + n, max - n, "%s %s", v_need_soft[i] ? "kept" : "need", v_need[i]);
+        n += v_need_gen[i] ? format(t + n, max - n, " %u\n", v_need_gen[i]) : format(t + n, max - n, "\n");
+    }
+    return n;
+}
+/* (a path in small letters) a list of SSH keys that may sign in (bin/sshd.c) */
+static int v_is_keylist(const char *p) {
+    static const char tail[] = "/documents/.ssh/authorized_keys";
+    int l = (int)strlen(p), k = (int)sizeof(tail) - 1;
+    for (int i = 0; i < l; i++) if (p[i] == ' ' || p[i] == '\n') return 0;      /* (vault.key separates with them) */
+    return l > k + 7 && !memcmp(p, "/users/", 7) && !strcmp(p + l - k, tail);
 }
 static u8 v_mac[32], v_chipmac[32];
 static u8 fk[32];                         /* from the chip: signs vault.key (never changes) */
@@ -170,7 +207,7 @@ static void seal_part(const u8 owner_x[32], const u8 part[33], u8 out[VAULT_BLOB
 /* what the macs cover: the key check, the owners, the required files (not the chip slot or
    the setup key: those are locked themselves, and they change while the vault is sealed) */
 static void v_mac_make(u8 out[32], const u8 *key) {
-    static char t[4096];
+    static char t[8192];
     char h[200];
     int n = 0;
     v_hex(h, v_check, 16);
@@ -182,18 +219,18 @@ static void v_mac_make(u8 out[32], const u8 *key) {
         n += format(t + n, sizeof(t) - n, "%s\n", h);
     }
     if (v_release) n += format(t + n, sizeof(t) - n, "release %lx\n", v_release);
-    for (int i = 0; i < v_nneed; i++)
-        n += v_need_gen[i] ? format(t + n, sizeof(t) - n, "need %s %u\n", v_need[i], v_need_gen[i])
-                           : format(t + n, sizeof(t) - n, "need %s\n", v_need[i]);
+    n += v_need_lines(t + n, sizeof(t) - n);
     for (int i = 0; i < v_nlost; i++) n += format(t + n, sizeof(t) - n, "lost %s\n", v_lost[i]);
     crypto_blake2b_keyed(out, 32, key, 32, (const u8 *)t, (u64)n);
     crypto_wipe(t, sizeof(t));
 }
 static void v_save(void) {
-    static char t[8192];
+    static char t[12288];
     char h[200];
     int n = 0;
     Node *k;
+    /* this chip opens it: the plain setup key must not be in the same file, not even once */
+    if (v_slot_opens && v_has_chip_slot) v_has_setup = 0;
     n += format(t + n, sizeof(t) - n, "colibri-vault 1\n# the data key, locked several ways (kernel/vault.c). Only the kernel reads this.\n");
     v_hex(h, v_check, 16);
     n += format(t + n, sizeof(t) - n, "check %s\nneeds %d\n", h, v_needs);
@@ -207,9 +244,7 @@ static void v_save(void) {
         n += format(t + n, sizeof(t) - n, "owner %s %s %s %s\n", v_owners[i].name, hx, hp, h);
     }
     if (v_release) n += format(t + n, sizeof(t) - n, "release %lx\n", v_release);
-    for (int i = 0; i < v_nneed; i++)
-        n += v_need_gen[i] ? format(t + n, sizeof(t) - n, "need %s %u\n", v_need[i], v_need_gen[i])
-                           : format(t + n, sizeof(t) - n, "need %s\n", v_need[i]);
+    n += v_need_lines(t + n, sizeof(t) - n);
     for (int i = 0; i < v_nlost; i++) n += format(t + n, sizeof(t) - n, "lost %s\n", v_lost[i]);
     if (vk_open) { v_mac_make(v_mac, vk); v_has_mac = 1; }          /* sealed: nothing it covers changed */
     if (v_has_mac) { v_hex(h, v_mac, 32); n += format(t + n, sizeof(t) - n, "mac %s\n", h); }
@@ -262,14 +297,13 @@ static int v_load(u8 setup_key[32], int *have_setup) {
         }
         else if (!strcmp(w0, "mac")) { v_word(&p, eol, w4, sizeof(w4)); v_has_mac = int_hex(w4, v_mac, 32); }
         else if (!strcmp(w0, "chipmac")) { v_word(&p, eol, w4, sizeof(w4)); v_has_chipmac = int_hex(w4, v_chipmac, 32); }
-        else if (!strcmp(w0, "need") && v_nneed < VAULT_NEED_MAX) {
-            v_word(&p, eol, w2, sizeof(w2));
+        else if (!strcmp(w0, "need") || !strcmp(w0, "kept")) {
+            v_word(&p, eol, w4, sizeof(w4));
             v_word(&p, eol, w3, sizeof(w3));
-            if (w2[0] == '/' && strlen(w2) < 48) {
+            if (w4[0] == '/') {
                 u32 g = 0;
                 for (char *q = w3; *q >= '0' && *q <= '9'; q++) g = g * 10 + (u32)(*q - '0');
-                v_need_gen[v_nneed] = g;
-                format(v_need[v_nneed++], 48, "%s", w2);
+                v_need_add(w4, w0[0] == 'k', g);
             }
         }
         else if (!strcmp(w0, "owner") && v_nowners < VAULT_MAX_OWNERS) {
@@ -291,7 +325,7 @@ static void chip_slot_make(void) {
     random_bytes(nonce, 24);
     memcpy(v_chip_blob, nonce, 24);
     crypto_aead_lock(v_chip_blob + 40, v_chip_blob + 24, chip_key, nonce, (const u8 *)"colibri-vault-chip", 18, vk, 32);
-    v_has_chip_slot = 1;
+    v_has_chip_slot = v_slot_opens = 1;
 }
 static int chip_slot_open(u8 key[32]) {
     return crypto_aead_unlock(key, v_chip_blob + 24, chip_key, v_chip_blob, (const u8 *)"colibri-vault-chip", 18, v_chip_blob + 40, 32) == 0;
@@ -343,9 +377,12 @@ static u8 *v_encrypt(const char *path, const u8 *data, u64 size, u64 *out_size, 
     u64 pages = (size + VAULT_HEAD + PAGE_SIZE - 1) / PAGE_SIZE;
     const u8 *key = vk;
     int need = v_need_index(path);
-    u32 gen = need >= 0 ? v_need_gen[need] : 0;
+    u32 gen;
     format(ad, sizeof(ad), "%s", path);
     v_lower_path(ad);
+    if (need < 0 && vk_open && to_stick && v_is_keylist(ad) && (need = v_need_add(ad, 1, 0)) < 0)
+        klog("Vault: too many key lists -- an older copy of %s would still open", path);
+    gen = need >= 0 ? v_need_gen[need] : 0;
     if (dk_have && v_is_devkey(ad)) key = dk;
     else if (!vk_open) return 0;
     if (need >= 0 && vk_open && to_stick) {     /* a new version on the stick: older copies stop opening */
@@ -392,7 +429,9 @@ static int v_decrypt_node(Node *k, const char *path) {
         v_ad(ad, sizeof(ad), path, gen);
         memcpy(mac, k->data + 28, 16);
         if (!crypto_aead_unlock(k->data + VAULT_HEAD, mac, key, k->data + 4, (const u8 *)ad, strlen(ad), k->data + VAULT_HEAD, n)) {
-            if (t && vk_open) { v_need_gen[need] = gen; v_save(); }
+            /* (vault.key itself does not check out: it must not get a new seal) */
+            if (t && vk_open && !v_tampered[0]) { v_need_gen[need] = gen; v_save(); }
+            else if (need < 0 && vk_open && !v_tampered[0] && v_is_keylist(ad)) fat_changed(k);   /* from before it had a version: gets one now */
             goto opened;
         }
     }
@@ -438,6 +477,8 @@ static void v_walk_open(Node *d, int first_time) {
             continue;                                               /* made in memory since */
         } else if (first_time > 0) {
             fat_changed(k);                                         /* the first start: encrypt it */
+        } else if (v_chip_new && v_is_devkey(path)) {
+            fat_changed(k);                                         /* plain until now, there was no chip to lock it with: locked from now on */
         } else {
             /* plain where everything is encrypted: put there from outside -- not trusted */
             klog("Vault: ignored %s -- a plain file where only encrypted ones belong (put on the stick from outside?)", path);
@@ -454,7 +495,7 @@ static void v_walk_seal_how(Node *d, int idle) {
         u64 size, pages;
         u8 *b;
         if (k->is_dir) { v_walk_seal_how(k, idle); continue; }
-        if (k->sealed || k->from_boot || (idle && k->opens > 0)) continue;
+        if (k->sealed || k->from_boot || (idle && (k->opens > 0 || k->dirty))) continue;   /* (changed: saved first, that gives it its next version) */
         v_node_path(k, path, sizeof(path));
         if (vault_plain(path) || v_is_devkey(path)) continue;   /* the device key keeps its own lock */
         b = v_encrypt(path, k->data, k->size, &size, &pages, 0);   /* in memory only: same version */
@@ -488,7 +529,7 @@ void vault_reseal_idle(void) {
 /* --- start ------------------------------------------------------------------------------ */
 void vault_init(void) {
     u8 setup_key[32];
-    int have_setup, first = 0;
+    int have_setup, in_file = 0, first = 0;
     if (!vault_on()) { klog("Vault: off (the signed rules say so) -- data on the stick is NOT encrypted"); return; }
     chip_have = integrity_chip_policy() ? chip_read() : 0;
     if (!v_load(setup_key, &have_setup)) {
@@ -519,10 +560,11 @@ void vault_init(void) {
         nls_lock("the vault file (/system/vault.key) was not made on this device");
     } else if (!nls_locked()) {
         u8 key[32], c[16];
+        in_file = have_setup;
         if (v_bound()) have_setup = 0;          /* armed: only the chip or the owners, never a key on the stick */
         if (v_has_chip_slot && chip_have && chip_slot_open(key)) {
             v_make_check(key, c);
-            if (!crypto_verify16(c, v_check)) { memcpy(vk, key, 32); vk_open = 1; }
+            if (!crypto_verify16(c, v_check)) { memcpy(vk, key, 32); vk_open = 1; v_slot_opens = 1; }
         }
         if (!vk_open && have_setup) {
             v_make_check(setup_key, c);
@@ -540,9 +582,10 @@ void vault_init(void) {
            removed on purpose (an older vault.key without any of these gets one now) */
         format(v_tampered, sizeof(v_tampered), "the vault file lost its seal (mac) on the stick");
     }
+    v_chip_new = !first && chip_have && !v_has_chip_slot && !v_has_chipmac && !v_bound();   /* (else v_file_bad) */
     v_walk_open(node_root(), first);
     for (int i = 0; vk_open && !v_tampered[0] && i < v_nneed; i++)
-        if (!v_have(v_need[i])) format(v_tampered, sizeof(v_tampered), "a required file is missing or not genuine: %s", v_need[i]);
+        if (!v_need_soft[i] && !v_have(v_need[i])) format(v_tampered, sizeof(v_tampered), "a required file is missing or not genuine: %s", v_need[i]);
     if (vk_open && !v_tampered[0] && integrity_release()) {
         u64 r = integrity_release();
         if (r < v_release)
@@ -564,6 +607,7 @@ void vault_init(void) {
             chip_read();
             chip_slot_make();
             v_save();
+            if (fat_on) fat_flush();             /* at once: the chip cannot go back, so the stick must follow */
             klog("Vault: this chip now belongs to this stick (lockdown count %d)", chip_count);
         } else klog("Vault: the chip's lockdown count could not be started -- older copies of the stick may still open");
     }
@@ -575,8 +619,7 @@ void vault_init(void) {
     }
     if (vk_open) {
         if (chip_have && !v_has_chip_slot && !(CFG_ARMED && chip_count >= ARCH_CHIP_COUNT_MAX)) { chip_slot_make(); v_save(); }
-        if (chip_have && v_has_chip_slot && v_has_setup) {       /* armed: the plain setup key goes */
-            v_has_setup = 0;
+        if (in_file && v_has_chip_slot && v_slot_opens) {        /* the plain setup key goes (v_save leaves it out) */
             v_save();
             klog("Vault: the chip opens it now -- the setup key is deleted");
         }
@@ -640,12 +683,10 @@ int vault_unseal(void) {
        it is made again. vault.key remembers it as "lost": lost accounts only the owners make
        again, over the control line (users.c, S1 in SECURITY.md). */
     for (int i = 0; !v_tampered[0] && i < v_nneed; i++)
-        if (!v_have(v_need[i])) {
+        if (!v_need_soft[i] && !v_have(v_need[i])) {
             klog("Vault: the owners open it although %s is missing or damaged -- it starts empty", v_need[i]);
             if (v_nlost < 4) format(v_lost[v_nlost++], 48, "%s", v_need[i]);   /* remembered: see vault_lost */
-            for (int j = i; j + 1 < v_nneed; j++) { memcpy(v_need[j], v_need[j + 1], 48); v_need_gen[j] = v_need_gen[j + 1]; }
-            v_nneed--;
-            i--;
+            v_need_remove(i--);
         }
     if (v_tampered[0]) {                     /* the parts fit this vault.key, but the data is not its data */
         klog("Vault: NOT unsealed -- %s", v_tampered);
@@ -666,13 +707,25 @@ int vault_unseal(void) {
 void vault_require(const char *path) {
     if (!vault_on() || !vk_open || strlen(path) >= 48) return;
     for (int i = 0; i < v_nneed; i++) if (same_name(v_need[i], path)) return;
-    if (v_nneed >= VAULT_NEED_MAX) return;
-    format(v_need[v_nneed++], 48, "%s", path);
-    v_save();
+    if (v_need_add(path, 0, 0) >= 0) v_save();
+}
+/* a file or folder is deleted (fat.c): a list of SSH keys in it counts on, so its last copy does not open either */
+void vault_deleted(const char *path) {
+    int l = (int)strlen(path), any = 0;
+    char p[256];
+    if (!vault_on() || !vk_open || l >= VAULT_NEED_PATH) return;
+    format(p, sizeof(p), "%s", path);
+    v_lower_path(p);
+    for (int i = 0; i < v_nneed; i++)
+        if (v_need_soft[i] && !memcmp(v_need[i], p, (u64)l) && (!v_need[i][l] || v_need[i][l] == '/')) {
+            v_need_gen[i] += 2;         /* (one further still opens: v_decrypt_node) */
+            any = 1;
+        }
+    if (any) v_save();
 }
 void vault_forget_required(void) {          /* a reset: the files go on purpose (reset.c) */
     if (!vault_on() || !vk_open) return;
-    v_nneed = 0;
+    for (int i = v_nneed - 1; i >= 0; i--) if (!v_need_soft[i]) v_need_remove(i);
     v_save();
 }
 /* A required file the owners let go (it was missing when they opened the vault). For the
@@ -692,7 +745,7 @@ void vault_lost_done(const char *path) {
         }
 }
 int vault_requires(const char *path) {
-    for (int i = 0; i < v_nneed; i++) if (same_name(v_need[i], path)) return 1;
+    for (int i = 0; i < v_nneed; i++) if (!v_need_soft[i] && same_name(v_need[i], path)) return 1;
     return 0;
 }
 /* a lockdown on an armed device: one more bit in the chip, so no older copy of the stick

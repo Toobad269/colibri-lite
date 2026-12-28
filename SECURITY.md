@@ -48,6 +48,15 @@ make an account then, none is made by itself, and only the owners make the first
 control line: `ctl send KEY DEVICE "users first NAME PASSWORD"`. Still: when the reason of a
 lockdown is "the accounts file is missing", ask yourself why before you unlock.
 
+### Fixed in 0.15.5.8 -- fifth review
+
+| | |
+|---|---|
+| Modem service: a too long PPP request wrote past a buffer (up to 0.15.5.7) | The other side of the mobile data connection could crash the service or worse. Only devices with a modem. **Update.** |
+| A chip added to a device already in use locked it for good | Update **before** `sudo arm chip`. |
+| An older `authorized_keys` could be put back on the card | Such lists carry a version now. |
+| Rubbish sent to the control port could lock the device (only with `lock_after_bad`) | Only messages in an owner's name count. |
+
 ## Other honest limits
 
 | | |
@@ -58,7 +67,7 @@ lockdown is "the accounts file is missing", ask yourself why before you unlock.
 | A normal phone SIM | works through the device's own reports (`via` in the device file, docs/REMOTE.md): a command waits up to one report interval. A private APN is faster and does not depend on the operator's NAT. |
 | Sensors | GPIO works on a real Pi 5 (a switch on GPIO 17 read as 0/1, 13 Dec). I2C runs there (`i2c scan` finishes), but no sensor has been read on real hardware yet. I2C is done by the processor (about 50 kHz). |
 | Modems | only modems on a serial port (e.g. a HAT on the 40-pin header); USB modems not yet. |
-| Reviews | the code was reviewed three times from outside (by an AI, from the source); no professional audit, no penetration test on a real device. |
+| Reviews | the code was reviewed five times from outside (by an AI, from the source); no professional audit, no penetration test on a real device. |
 | Cryptography | Monocypher and BearSSL, unchanged (other people's audited code). |
 
 ## Reporting a problem

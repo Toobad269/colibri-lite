@@ -13,7 +13,7 @@ typedef int16_t i16;
 typedef int32_t i32;
 typedef int64_t i64;
 
-#define VERSION "0.15.5.7"  /* kept in step with the VERSION file (and CHANGELOG.md) */
+#define VERSION "0.15.5.8"  /* kept in step with the VERSION file (and CHANGELOG.md) */
 #define PAGE_SIZE 4096ull
 
 /* The processor's own part: port I/O (PC), interrupts on/off, the register

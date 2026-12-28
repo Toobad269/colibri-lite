@@ -293,7 +293,9 @@ void vault_seal(void);
 void vault_require(const char *path);   /* this file must be there from now on (else lockdown) */
 int vault_requires(const char *path);
 void vault_forget_required(void);
+void vault_deleted(const char *path);   /* a file or folder goes: its last copy must not open again */
 int path_is_secret(const char *p);
+int node_is_secret(Node *n);            /* ... by its real path ("/apps/../system/x" is no way around) */
 Node *node_find_trusted(const char *path);
 void vault_lockdown_count(void);        /* armed: count the lockdown in the chip */
 int arch_chip_count(void);              /* lockdowns counted in the chip; -1 = cannot */
